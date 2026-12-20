@@ -1,7 +1,13 @@
-# Letters and Numbers (אותיות ומספרים) solver
+# Friday Puzzles (חידות שישי) solver
 
-Solves the newspaper's "letters and numbers" puzzles (addition/subtraction, multiplication and long
-division, regular and "x" variants) and writes the solution on the newspaper photo in handwriting.
+Solves the puzzles of the Friday newspaper and writes each solution on the newspaper photo in
+handwriting. Upload one photo or several at once: every photo is checked for every kind of puzzle
+the app knows, and each puzzle found is solved its own way.
+
+Supported so far:
+- **Letters and numbers (אותיות ומספרים):** addition/subtraction, multiplication and long division,
+  regular and "x" variants.
+- **Sudoku:** the page of 4 sudokus (easy, medium, hard and diagonal), returned as one solved page.
 
 ![example](image/example_solved.jpg)
 

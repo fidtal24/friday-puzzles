@@ -79,3 +79,19 @@ def test_api_solves_a_sudoku_page():
 	assert len(body["solution"]) == 4
 	assert sum(s.startswith("diagonal") for s in body["solution"]) == 1
 	assert body["image"].startswith("data:image/jpeg;base64,")
+
+
+def test_api_lists_every_puzzle_found():
+	photo = next(iter(ANSWERS))
+	with TestClient(app) as client:
+		res = client.post("/api/solve", files={"photo": ("p.jpg", (SUDOKU / photo).read_bytes(), "image/jpeg")})
+	body = res.json()
+	assert [p["kind"] for p in body["puzzles"]] == ["סודוקו"]  # no letters puzzle on a sudoku page
+
+
+def test_api_letters_photo_lists_one_puzzle():
+	photo = LETTER_PHOTOS[0]
+	with TestClient(app) as client:
+		res = client.post("/api/solve", files={"photo": ("p.jpg", (ROOT / "examples" / photo).read_bytes(), "image/jpeg")})
+	assert res.status_code == 200, res.text
+	assert [p["kind"] for p in res.json()["puzzles"]] == ["אותיות ומספרים"]

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>אותיות ומספרים – פותר</title>
+<title>חידות שישי – פותר</title>
 <style>
   :root {
     --paper: #faf8f1; --text: #222; --muted: #6b6b6b; --line: #d9d4c5; --accent: #1c3496;
@@ -43,21 +43,27 @@
   button:disabled { opacity: .5; cursor: default; }
   .secondary { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
   #error { color: #b3261e; min-height: 1.5em; margin: 8px 0; white-space: pre-line; }
-  #result { display: none; }
-  #result img { max-width: 100%; border-radius: 6px; border: 1px solid var(--line); }
+  #results { display: none; }
+  .card img { max-width: 100%; border-radius: 6px; border: 1px solid var(--line); }
+  .card .note, .card .failed { color: #b3261e; margin: 4px 0 8px; }
+  #thumbs { display: none; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  #thumbs img { height: 110px; border-radius: 6px; border: 1px solid var(--line); }
+  #progress { color: var(--muted); margin: 6px 0; min-height: 1.4em; }
   pre { direction: ltr; text-align: left; font-size: 16px; background: var(--paper);
         padding: 8px 12px; border-radius: 6px; overflow-x: auto; }
 </style>
 </head>
 <body>
 <main>
-  <h1>אותיות ומספרים</h1>
-  <p class="sub">מצלמים את החידה מהעיתון (אותיות ומספרים או עמוד הסודוקו) ומקבלים אותה פתורה בכתב יד.</p>
+  <h1>חידות שישי</h1>
+  <p class="sub">מצלמים את החידות מהעיתון של שישי – אחת או כמה ביחד – ומקבלים כל אחת פתורה בכתב יד.
+    כרגע: אותיות ומספרים, ועמוד הסודוקו.</p>
 
   <section>
-    <label for="photo" class="button wide">📷 צילום / בחירת תמונה</label>
-    <input type="file" id="photo" accept="image/*">
+    <label for="photo" class="button wide">📷 צילום / בחירת תמונות</label>
+    <input type="file" id="photo" accept="image/*" multiple>
     <div id="stage"><canvas id="canvas"></canvas></div>
+    <div id="thumbs" class="row"></div>
   </section>
 
   <section class="row">
@@ -71,11 +77,12 @@
     </label>
     <button id="solve" style="flex:1">פתור</button>
   </section>
+  <div id="progress"></div>
   <div id="error"></div>
 
   <details id="manual">
     <summary>הקלדה ידנית לאותיות ומספרים (אם החידה לא נקראה מהתמונה)</summary>
-    <p class="hint">שורה לכל מספר, באותו סדר כמו ב־nums.txt. בחידות x: כותבים x ו־‑.
+    <p class="hint">עובד עם תמונה אחת. שורה לכל מספר, באותו סדר כמו ב־nums.txt. בחידות x: כותבים x ו־‑.
       אם גם הקווים של החידה לא נמצאו: גוררים על התמונה מלבן סביב האותיות.
       בלי תמונה מקבלים את הפתרון על דף.</p>
     <textarea id="words" placeholder="שטח&#10;של&#10;ייטי&#10;ונוף&#10;ידידי"></textarea>
@@ -91,45 +98,51 @@
     </div>
   </details>
 
-  <section id="result">
-    <h2>הפתרון</h2>
-    <p id="note" style="color:#b3261e"></p>
-    <img id="resultImage" alt="החידה פתורה">
-    <div class="row" style="margin:10px 0">
+  <div id="results">
+    <div class="row" style="margin-bottom:14px">
       <button id="share" type="button" style="flex:1">שיתוף</button>
-      <a id="download" class="button secondary" download="solved.jpg">הורדה</a>
     </div>
-    <pre id="resultText"></pre>
-  </section>
+    <div id="cards"></div>
+  </div>
 </main>
 
 <script>
 const $ = id => document.getElementById(id);
 const canvas = $("canvas"), ctx = canvas.getContext("2d");
-let photo = null, photoFile = null, rect = null, dragStart = null, resultFile = null;
+let photos = [], photo = null, rect = null, dragStart = null, resultFiles = [];
 const manualOpen = () => $("manual").open;
+const single = () => photos.length === 1;
 
 $("photo").addEventListener("change", async e => {
-  photoFile = e.target.files[0] || null;
-  // a new puzzle: start over in automatic mode
-  rect = null;
+  photos = [...e.target.files];
+  // new puzzles: start over in automatic mode
+  rect = null; photo = null;
   $("words").value = "";
   $("manual").open = false;
-  $("result").style.display = "none";
-  $("error").textContent = "";
-  photo = null;
+  $("results").style.display = "none";
+  $("cards").innerHTML = "";
+  $("error").textContent = ""; $("progress").textContent = "";
   $("stage").style.display = "none";
-  if (!photoFile) return;
-  // The preview is only for marking a rectangle: if this browser can't show it, the photo is
-  // still sent and solved.
-  try {
-    photo = await loadPreview(photoFile);
-    canvas.width = photo.naturalWidth || photo.width; canvas.height = photo.naturalHeight || photo.height;
-    $("stage").style.display = "block";
-    draw();
-  } catch (err) {
-    photo = null;
-    $("error").textContent = "התמונה נבחרה (אין תצוגה מקדימה בדפדפן הזה) – אפשר ללחוץ פתור.";
+  $("thumbs").style.display = "none"; $("thumbs").innerHTML = "";
+  if (!photos.length) return;
+  if (single()) {
+    // one photo: a big preview (a rectangle can be marked on it in manual mode)
+    try {
+      photo = await loadPreview(photos[0]);
+      canvas.width = photo.naturalWidth || photo.width; canvas.height = photo.naturalHeight || photo.height;
+      $("stage").style.display = "block";
+      draw();
+    } catch (err) {
+      $("progress").textContent = "התמונה נבחרה (אין תצוגה מקדימה בדפדפן הזה) – אפשר ללחוץ פתור.";
+    }
+  } else {
+    for (const file of photos) {
+      const img = document.createElement("img");
+      img.src = URL.createObjectURL(file);
+      $("thumbs").appendChild(img);
+    }
+    $("thumbs").style.display = "flex";
+    $("progress").textContent = photos.length + " תמונות נבחרו.";
   }
 });
 
@@ -190,70 +203,127 @@ canvas.addEventListener("pointerup", () => {
   if (rect) { const [x0, y0, x1, y1] = norm(rect); if (x1 - x0 < 10 || y1 - y0 < 10) { rect = null; draw(); } }
 });
 
-$("solve").addEventListener("click", async () => {
-  $("error").textContent = "";
-  const manual = manualOpen();
-  const words = manual ? $("words").value.trim() : "";
-  const useRect = manual && rect;
-  if (!words && !photoFile) { $("error").textContent = "צריך לצלם את החידה (או להקליד את האותיות)."; return; }
-  if (useRect && !words) { $("error").textContent = "עם מלבן מסומן צריך להקליד גם את האותיות."; return; }
-
+async function solveOne(file, words, useRect) {
   const form = new FormData();
   if (words) form.append("words", words);
   form.append("ink", $("ink").value);
   form.append("position", $("position").value);
-  if (photoFile) {
+  if (file) {
     // the original file, untouched; the server turns phone photos the same way the browser does
-    form.append("photo", photoFile, photoFile.name || "photo.jpg");
+    form.append("photo", file, file.name || "photo.jpg");
     if (useRect) form.append("crop", norm(rect).map(v => v.toFixed(1)).join(","));
   }
+  const response = await fetch("api/solve", { method: "POST", body: form });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.detail || ("שגיאה " + response.status));
+  return data.puzzles || [data];
+}
 
+$("solve").addEventListener("click", async () => {
+  $("error").textContent = "";
+  const manual = manualOpen() && photos.length <= 1;
+  const words = manual ? $("words").value.trim() : "";
+  const useRect = manual && rect && single();
+  if (!words && !photos.length) { $("error").textContent = "צריך לצלם את החידות (או להקליד את האותיות)."; return; }
+  if (useRect && !words) { $("error").textContent = "עם מלבן מסומן צריך להקליד גם את האותיות."; return; }
+
+  $("cards").innerHTML = ""; resultFiles = [];
+  $("results").style.display = "none";
   $("solve").disabled = true; $("solve").textContent = "פותר…";
-  try {
-    const response = await fetch("api/solve", { method: "POST", body: form });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      if (photoFile && !manual) {
-        // couldn't read it automatically: offer typing the letters
-        $("manual").open = true;
-        throw new Error("לא הצלחתי לקרוא את החידה מהתמונה. אפשר להקליד את האותיות למטה ולפתור שוב.\n("
-                        + (data.detail || response.status) + ")");
+  const jobs = photos.length ? photos.map((file, i) => ({ file, i })) : [{ file: null, i: 0 }];
+  let done = 0, failed = 0;
+  const showProgress = () => {
+    $("progress").textContent = jobs.length > 1 ? "פותר… " + done + " מתוך " + jobs.length + " תמונות" : "";
+  };
+  showProgress();
+  const outcomes = new Array(jobs.length);
+  // two photos at a time (the server works on two at once)
+  const queue = [...jobs];
+  async function worker() {
+    for (let job; (job = queue.shift()); ) {
+      try {
+        outcomes[job.i] = { puzzles: await solveOne(job.file, words, useRect) };
+      } catch (err) {
+        outcomes[job.i] = { error: err.message };
+        failed++;
       }
-      throw new Error(data.detail || "שגיאה");
+      done++; showProgress();
     }
-    showResult(data);
-  } catch (err) {
-    $("error").textContent = err.message;
-  } finally {
-    $("solve").disabled = false; $("solve").textContent = "פתור";
   }
+  await Promise.all([worker(), worker()]);
+
+  for (let i = 0; i < jobs.length; i++) {
+    const label = jobs.length > 1 ? " (תמונה " + (i + 1) + ")" : "";
+    if (outcomes[i].error) addFailure(label, outcomes[i].error);
+    else for (const p of outcomes[i].puzzles) await addCard(p, label);
+  }
+  $("progress").textContent = jobs.length > 1
+    ? "נפתרו " + (jobs.length - failed) + " מתוך " + jobs.length + " תמונות." : "";
+  if (single() && failed && !manual) {
+    // one photo that couldn't be read: offer typing the letters
+    $("manual").open = true;
+    $("error").textContent = "לא הצלחתי לקרוא את החידה מהתמונה. אפשר להקליד את האותיות למטה ולפתור שוב.";
+  }
+  const canShare = resultFiles.length && navigator.canShare && navigator.canShare({ files: resultFiles });
+  $("share").style.display = canShare ? "" : "none";
+  $("share").textContent = resultFiles.length > 1 ? "שיתוף כל הפתרונות (" + resultFiles.length + ")" : "שיתוף";
+  if ($("cards").children.length) {
+    $("results").style.display = "block";
+    $("results").scrollIntoView({ behavior: "smooth" });
+  }
+  $("solve").disabled = false; $("solve").textContent = "פתור";
 });
 
-async function showResult(data) {
-  $("resultImage").src = data.image;
-  const png = data.image.startsWith("data:image/png");
-  const name = png ? "solved.png" : "solved.jpg";
-  $("download").href = data.image;
-  $("download").download = name;
-  const blob = await (await fetch(data.image)).blob();
-  resultFile = new File([blob], name, { type: blob.type });
-  const canShare = navigator.canShare && navigator.canShare({ files: [resultFile] });
-  $("share").style.display = canShare ? "" : "none";
-  $("resultText").textContent =
-    data.name + "\n" + data.solution.join("\n") + (data.missing == null ? "" : "\nmissing digit: " + data.missing);
-  $("note").textContent = data.note
-    ? "שימו לב: נמצאו בתמונה רק " + data.note.match(/\d+/)[0] + " מתוך 4 הסודוקו. כדאי לצלם שוב את כל העמוד, ישר ובאור טוב."
-    : "";
-  $("result").style.display = "block";
-  $("result").scrollIntoView({ behavior: "smooth" });
+async function addCard(p, label) {
+  const png = p.image.startsWith("data:image/png");
+  const n = resultFiles.length + 1;
+  const name = "solved-" + n + (png ? ".png" : ".jpg");
+  const blob = await (await fetch(p.image)).blob();
+  resultFiles.push(new File([blob], name, { type: blob.type }));
+
+  const card = document.createElement("section");
+  card.className = "card";
+  const title = document.createElement("h2");
+  title.textContent = (p.kind || "הפתרון") + label;
+  card.appendChild(title);
+  if (p.note) {
+    const note = document.createElement("p");
+    note.className = "note";
+    const m = p.note.match(/\d+/);
+    note.textContent = m ? "שימו לב: נמצאו בתמונה רק " + m[0] + " מתוך 4 הסודוקו. כדאי לצלם שוב את כל העמוד, ישר ובאור טוב." : p.note;
+    card.appendChild(note);
+  }
+  const img = document.createElement("img");
+  img.src = p.image; img.alt = "החידה פתורה";
+  card.appendChild(img);
+  const row = document.createElement("div");
+  row.className = "row"; row.style.margin = "10px 0";
+  const link = document.createElement("a");
+  link.className = "button secondary"; link.textContent = "הורדה";
+  link.href = p.image; link.download = name;
+  row.appendChild(link);
+  card.appendChild(row);
+  const text = document.createElement("pre");
+  text.textContent = p.name + "\n" + p.solution.join("\n") + (p.missing == null ? "" : "\nmissing digit: " + p.missing);
+  card.appendChild(text);
+  $("cards").appendChild(card);
+}
+
+function addFailure(label, message) {
+  const card = document.createElement("section");
+  card.className = "card";
+  card.innerHTML = "<h2></h2><p class='failed'></p>";
+  card.querySelector("h2").textContent = "לא נמצאה חידה" + label;
+  card.querySelector(".failed").textContent = message;
+  $("cards").appendChild(card);
 }
 
 $("share").addEventListener("click", async () => {
-  if (!resultFile) return;
+  if (!resultFiles.length) return;
   try {
-    await navigator.share({ files: [resultFile], title: "אותיות ומספרים" });
+    await navigator.share({ files: resultFiles, title: "חידות שישי" });
   } catch (err) {
-    if (err.name !== "AbortError") $("error").textContent = "השיתוף לא הצליח – אפשר להוריד את התמונה.";
+    if (err.name !== "AbortError") $("error").textContent = "השיתוף לא הצליח – אפשר להוריד כל תמונה בנפרד.";
   }
 });
 </script>

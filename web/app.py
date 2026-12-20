@@ -1,5 +1,6 @@
-"""Web app: upload a photo of the newspaper's puzzle (letters and numbers, or a sudoku page) and
-get it back solved in handwriting.
+"""Friday Puzzles (חידות שישי): upload photos of the Friday newspaper's puzzles (letters and
+numbers, the sudoku page) and get each one back solved in handwriting. Every photo is checked
+for every kind of puzzle, so several puzzles can be uploaded together.
 
 Run locally:  uvicorn web.app:app --reload     (from the project root)
 """
@@ -21,7 +22,7 @@ MAX_WORD_LEN = 12
 MAX_PHOTO_BYTES = 15 * 1024 * 1024
 SOLVE_TIMEOUT = 20  # seconds
 
-app = FastAPI(title="Letters and Numbers")
+app = FastAPI(title="Friday Puzzles")
 # The solver is CPU bound: run it in worker processes, so a slow puzzle can't freeze the server.
 pool = futures.ProcessPoolExecutor(max_workers=2)
 
@@ -114,24 +115,45 @@ async def solve(
 		except Exception:
 			raise HTTPException(400, "Couldn't read this puzzle - please check the letters.")
 
+	def image_url(encoded: bytes, mime: str = "image/jpeg") -> str:
+		return f"data:{mime};base64," + base64.b64encode(encoded).decode()
+
+	def letters_result(layout, word_list, url):
+		return {"kind": "אותיות ומספרים", "name": layout.name, "words": word_list,
+				"solution": layout.solution, "missing": layout.missing, "image": url, "note": None}
+
+	def answer(puzzles: list[dict]) -> dict:
+		# every puzzle found, plus the first one's fields at the top level
+		return {**puzzles[0], "puzzles": puzzles}
+
 	if data is not None and crop_box is None and word_list is None:
-		# a sudoku page? (blue 9x9 grids) - otherwise it's letters and numbers
+		# Any of the puzzles the app knows may be in the photo (a whole newspaper page can hold
+		# several): look for each kind and solve every one that is found.
+		puzzles = []
 		found_sudoku = run(_solve_sudoku, data)
 		if found_sudoku is not None:
 			image, grids = found_sudoku
-			result = render.render_sudoku(image, grids, ink=ink)
-			return {
+			puzzles.append({
+				"kind": "סודוקו",
 				"name": "Sudoku",
 				"words": None,
 				"solution": [("diagonal: " if g.diagonal else "classic: ")
 							 + " ".join("".join(map(str, g.solution[r * 9:r * 9 + 9])) for r in range(9))
 							 for g in grids],
 				"missing": None,
-				"image": "data:image/jpeg;base64," + base64.b64encode(render.to_jpeg(result)).decode(),
+				"image": image_url(render.to_jpeg(render.render_sudoku(image, grids, ink=ink))),
 				# the newspaper's page has 4: say so if some weren't found
 				"note": None if len(grids) >= 4 else
 				f"Only {len(grids)} of the 4 sudokus were found in the photo.",
-			}
+			})
+		try:
+			image, found, words_read, layout = run(_solve_extraction, data, None)
+			result = render.render_extraction(image, found, layout.solution, layout.missing, ink=ink)
+			puzzles.append(letters_result(layout, words_read, image_url(render.to_jpeg(result))))
+		except HTTPException:
+			if not puzzles:
+				raise  # nothing found at all: the letters reader's message says what went wrong
+		return answer(puzzles)
 
 	if data is not None and crop_box is None:
 		# automatic: find the puzzle and its symbols in the photo
@@ -153,10 +175,4 @@ async def solve(
 		result = render.render_paper(layout, ink=ink)
 		encoded, mime = render.to_png(result), "image/png"
 
-	return {
-		"name": layout.name,
-		"words": word_list,
-		"solution": layout.solution,
-		"missing": layout.missing,
-		"image": f"data:{mime};base64," + base64.b64encode(encoded).decode(),
-	}
+	return answer([letters_result(layout, word_list, image_url(encoded, mime))])
