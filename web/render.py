@@ -18,6 +18,12 @@ from typing import Optional
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+try:  # iPhone photos (HEIC/HEIF)
+	from pillow_heif import register_heif_opener
+	register_heif_opener()
+except ImportError:
+	pass
+
 from nums import puzzle_solver
 
 FONTS = Path(__file__).parent / "fonts"

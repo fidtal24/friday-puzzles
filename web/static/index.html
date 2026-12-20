@@ -6,62 +6,56 @@
 <title>אותיות ומספרים – פותר</title>
 <style>
   :root {
-    --paper: #faf8f1; --ink: #1c3496; --text: #222; --muted: #6b6b6b; --line: #d9d4c5;
-    --accent: #1c3496;
+    --paper: #faf8f1; --text: #222; --muted: #6b6b6b; --line: #d9d4c5; --accent: #1c3496;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
     background: var(--paper); color: var(--text); line-height: 1.5;
   }
-  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
-  h1 { margin: 0 0 4px; font-size: 28px; }
-  .sub { color: var(--muted); margin: 0 0 24px; }
-  section {
+  main { max-width: 760px; margin: 0 auto; padding: 20px 14px 64px; }
+  h1 { margin: 0 0 4px; font-size: 26px; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  section, details {
     background: #fff; border: 1px solid var(--line); border-radius: 12px;
-    padding: 16px; margin-bottom: 16px;
+    padding: 14px; margin-bottom: 14px;
   }
+  summary { font-weight: 600; cursor: pointer; font-size: 16px; }
   h2 { font-size: 17px; margin: 0 0 8px; }
   .hint { color: var(--muted); font-size: 14px; margin: 4px 0 8px; }
   textarea {
-    width: 100%; min-height: 190px; font-size: 22px; letter-spacing: 6px;
+    width: 100%; min-height: 170px; font-size: 22px; letter-spacing: 6px;
     padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-family: inherit;
   }
-  .row { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
   label { font-size: 15px; }
-  select, input[type=file] { font-size: 15px; }
-  #stage { position: relative; display: none; margin-top: 12px; touch-action: none; }
-  #stage canvas { max-width: 100%; display: block; border-radius: 6px; cursor: crosshair; }
-  button {
-    background: var(--accent); color: #fff; border: 0; border-radius: 8px;
-    font-size: 18px; padding: 10px 28px; cursor: pointer;
+  select { font-size: 16px; padding: 4px; }
+  input[type=file] { display: none; }
+  #stage { display: none; margin-top: 12px; }
+  #stage canvas { max-width: 100%; display: block; border-radius: 6px; }
+  details[open] #stage canvas { cursor: crosshair; touch-action: none; }
+  button, .button {
+    background: var(--accent); color: #fff; border: 0; border-radius: 10px;
+    font-size: 18px; padding: 12px 26px; cursor: pointer; display: inline-block;
+    text-decoration: none; text-align: center;
   }
+  .wide { width: 100%; }
   button:disabled { opacity: .5; cursor: default; }
-  button.secondary { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
-  #error { color: #b3261e; min-height: 1.5em; margin: 8px 0; }
+  .secondary { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
+  #error { color: #b3261e; min-height: 1.5em; margin: 8px 0; white-space: pre-line; }
   #result { display: none; }
   #result img { max-width: 100%; border-radius: 6px; border: 1px solid var(--line); }
   pre { direction: ltr; text-align: left; font-size: 16px; background: var(--paper);
-        padding: 8px 12px; border-radius: 6px; }
+        padding: 8px 12px; border-radius: 6px; overflow-x: auto; }
 </style>
 </head>
 <body>
 <main>
   <h1>אותיות ומספרים</h1>
-  <p class="sub">מקלידים את האותיות, מעלים את התמונה מהעיתון, ומקבלים אותה פתורה בכתב יד.</p>
+  <p class="sub">מצלמים את החידה מהעיתון ומקבלים אותה פתורה בכתב יד.</p>
 
   <section>
-    <h2>1. האותיות (לא חובה כשיש תמונה)</h2>
-    <p class="hint">עם תמונה האותיות נקראות לבד ומופיעות כאן לבדיקה. אפשר לתקן ולפתור שוב.
-      שורה לכל מספר, באותו סדר כמו ב־nums.txt. בחידות x: כותבים x ו־‑.</p>
-    <textarea id="words" placeholder="שטח&#10;של&#10;ייטי&#10;ונוף&#10;ידידי"></textarea>
-  </section>
-
-  <section>
-    <h2>2. התמונה</h2>
-    <p class="hint">מעלים את התמונה כמו שהיא, והחידה נמצאת לבד. רק אם זה לא מצליח: גוררים מלבן
-      סביב האותיות של החידה ומקלידים את האותיות.
-      בלי תמונה מקבלים את הפתרון על דף.</p>
+    <label for="photo" class="button wide">📷 צילום / בחירת תמונה</label>
     <input type="file" id="photo" accept="image/*">
     <div id="stage"><canvas id="canvas"></canvas></div>
   </section>
@@ -75,52 +69,90 @@
         <option value="green">ירוק</option>
       </select>
     </label>
-    <label>מיקום הספרות
-      <select id="position">
-        <option value="corner">בפינה השמאלית מעל האות</option>
-        <option value="above">ממורכז מעל האות</option>
-        <option value="on">על האותיות</option>
-      </select>
-    </label>
-    <button id="solve">פתור</button>
+    <button id="solve" style="flex:1">פתור</button>
   </section>
   <div id="error"></div>
+
+  <details id="manual">
+    <summary>הקלדה ידנית (אם החידה לא נקראה מהתמונה)</summary>
+    <p class="hint">שורה לכל מספר, באותו סדר כמו ב־nums.txt. בחידות x: כותבים x ו־‑.
+      אם גם הקווים של החידה לא נמצאו: גוררים על התמונה מלבן סביב האותיות.
+      בלי תמונה מקבלים את הפתרון על דף.</p>
+    <textarea id="words" placeholder="שטח&#10;של&#10;ייטי&#10;ונוף&#10;ידידי"></textarea>
+    <div class="row" style="margin-top:8px">
+      <label>מיקום הספרות
+        <select id="position">
+          <option value="corner">בפינה השמאלית מעל האות</option>
+          <option value="above">ממורכז מעל האות</option>
+          <option value="on">על האותיות</option>
+        </select>
+      </label>
+      <button id="clearRect" class="secondary" type="button">ניקוי המלבן</button>
+    </div>
+  </details>
 
   <section id="result">
     <h2>הפתרון</h2>
     <img id="resultImage" alt="החידה פתורה">
-    <pre id="resultText"></pre>
-    <div class="row">
-      <a id="download" download="solved.jpg"><button class="secondary" type="button">הורדה</button></a>
+    <div class="row" style="margin:10px 0">
+      <button id="share" type="button" style="flex:1">שיתוף</button>
+      <a id="download" class="button secondary" download="solved.jpg">הורדה</a>
     </div>
+    <pre id="resultText"></pre>
   </section>
 </main>
 
 <script>
 const $ = id => document.getElementById(id);
 const canvas = $("canvas"), ctx = canvas.getContext("2d");
-let photo = null, photoFile = null, rect = null, dragStart = null;
-let autoWords = null;  // the words the app read from the photo (not typed by the user)
+let photo = null, photoFile = null, rect = null, dragStart = null, resultFile = null;
+const manualOpen = () => $("manual").open;
 
 $("photo").addEventListener("change", async e => {
   photoFile = e.target.files[0] || null;
+  // a new puzzle: start over in automatic mode
   rect = null;
-  // The words read from the previous photo belong to that puzzle, not to this one.
-  if (autoWords !== null && $("words").value === autoWords) $("words").value = "";
-  autoWords = null;
+  $("words").value = "";
+  $("manual").open = false;
   $("result").style.display = "none";
   $("error").textContent = "";
-  if (!photoFile) { $("stage").style.display = "none"; photo = null; return; }
-  photo = await createImageBitmap(photoFile, { imageOrientation: "from-image" });
-  canvas.width = photo.width; canvas.height = photo.height;
-  $("stage").style.display = "block";
-  draw();
+  photo = null;
+  $("stage").style.display = "none";
+  if (!photoFile) return;
+  // The preview is only for marking a rectangle: if this browser can't show it, the photo is
+  // still sent and solved.
+  try {
+    photo = await loadPreview(photoFile);
+    canvas.width = photo.naturalWidth || photo.width; canvas.height = photo.naturalHeight || photo.height;
+    $("stage").style.display = "block";
+    draw();
+  } catch (err) {
+    photo = null;
+    $("error").textContent = "התמונה נבחרה (אין תצוגה מקדימה בדפדפן הזה) – אפשר ללחוץ פתור.";
+  }
 });
 
+async function loadPreview(file) {
+  try {
+    return await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch (_) {
+    // older browsers: an <img> (browsers turn phone photos upright by themselves)
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      return img;
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  }
+}
+
 function draw() {
-  if (!photo) return;
+  if (!photo || !canvas.width) return;
   ctx.drawImage(photo, 0, 0);
-  if (rect) {
+  if (rect && manualOpen()) {
     const [x0, y0, x1, y1] = norm(rect);
     ctx.fillStyle = "rgba(0,0,0,.35)";
     ctx.fillRect(0, 0, canvas.width, y0);
@@ -132,6 +164,8 @@ function draw() {
     ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
   }
 }
+$("manual").addEventListener("toggle", draw);
+$("clearRect").addEventListener("click", () => { rect = null; draw(); });
 
 const norm = r => [Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])];
 
@@ -140,7 +174,9 @@ function toPhoto(e) {
   return [(e.clientX - b.left) * canvas.width / b.width, (e.clientY - b.top) * canvas.height / b.height];
 }
 
+// the rectangle is drawn only in manual mode (otherwise a finger on the photo just scrolls)
 canvas.addEventListener("pointerdown", e => {
+  if (!manualOpen()) return;
   canvas.setPointerCapture(e.pointerId);
   dragStart = toPhoto(e); rect = [...dragStart, ...dragStart]; draw();
 });
@@ -148,42 +184,72 @@ canvas.addEventListener("pointermove", e => {
   if (!dragStart) return;
   rect = [...dragStart, ...toPhoto(e)]; draw();
 });
-canvas.addEventListener("pointerup", () => { dragStart = null; });
+canvas.addEventListener("pointerup", () => {
+  dragStart = null;
+  if (rect) { const [x0, y0, x1, y1] = norm(rect); if (x1 - x0 < 10 || y1 - y0 < 10) { rect = null; draw(); } }
+});
 
 $("solve").addEventListener("click", async () => {
   $("error").textContent = "";
-  const words = $("words").value.trim();
-  if (!words && !photoFile) { $("error").textContent = "צריך להעלות תמונה או להקליד את האותיות."; return; }
-  if (rect && !words) { $("error").textContent = "עם מלבן מסומן צריך להקליד גם את האותיות."; return; }
+  const manual = manualOpen();
+  const words = manual ? $("words").value.trim() : "";
+  const useRect = manual && rect;
+  if (!words && !photoFile) { $("error").textContent = "צריך לצלם את החידה (או להקליד את האותיות)."; return; }
+  if (useRect && !words) { $("error").textContent = "עם מלבן מסומן צריך להקליד גם את האותיות."; return; }
 
   const form = new FormData();
-  form.append("words", words);
+  if (words) form.append("words", words);
   form.append("ink", $("ink").value);
   form.append("position", $("position").value);
   if (photoFile) {
-    // The original file, untouched (re-saving it would lose detail). The server rotates phone
-    // photos exactly like the browser shows them, so the rectangle still matches.
+    // the original file, untouched; the server turns phone photos the same way the browser does
     form.append("photo", photoFile, photoFile.name || "photo.jpg");
-    if (rect) form.append("crop", norm(rect).map(v => v.toFixed(1)).join(","));
+    if (useRect) form.append("crop", norm(rect).map(v => v.toFixed(1)).join(","));
   }
 
   $("solve").disabled = true; $("solve").textContent = "פותר…";
   try {
     const response = await fetch("api/solve", { method: "POST", body: form });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || "שגיאה");
-    $("resultImage").src = data.image;
-    $("download").href = data.image;
-    $("download").download = data.image.startsWith("data:image/png") ? "solved.png" : "solved.jpg";
-    if (data.words && !words) { autoWords = data.words.join("\n"); $("words").value = autoWords; }
-    $("resultText").textContent =
-      data.name + "\n" + data.solution.join("\n") + "\nmissing digit: " + data.missing;
-    $("result").style.display = "block";
-    $("result").scrollIntoView({ behavior: "smooth" });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (photoFile && !manual) {
+        // couldn't read it automatically: offer typing the letters
+        $("manual").open = true;
+        throw new Error("לא הצלחתי לקרוא את החידה מהתמונה. אפשר להקליד את האותיות למטה ולפתור שוב.\n("
+                        + (data.detail || response.status) + ")");
+      }
+      throw new Error(data.detail || "שגיאה");
+    }
+    showResult(data);
   } catch (err) {
     $("error").textContent = err.message;
   } finally {
     $("solve").disabled = false; $("solve").textContent = "פתור";
+  }
+});
+
+async function showResult(data) {
+  $("resultImage").src = data.image;
+  const png = data.image.startsWith("data:image/png");
+  const name = png ? "solved.png" : "solved.jpg";
+  $("download").href = data.image;
+  $("download").download = name;
+  const blob = await (await fetch(data.image)).blob();
+  resultFile = new File([blob], name, { type: blob.type });
+  const canShare = navigator.canShare && navigator.canShare({ files: [resultFile] });
+  $("share").style.display = canShare ? "" : "none";
+  $("resultText").textContent =
+    data.name + "\n" + data.solution.join("\n") + "\nmissing digit: " + data.missing;
+  $("result").style.display = "block";
+  $("result").scrollIntoView({ behavior: "smooth" });
+}
+
+$("share").addEventListener("click", async () => {
+  if (!resultFile) return;
+  try {
+    await navigator.share({ files: [resultFile], title: "אותיות ומספרים" });
+  } catch (err) {
+    if (err.name !== "AbortError") $("error").textContent = "השיתוף לא הצליח – אפשר להוריד את התמונה.";
   }
 });
 </script>

@@ -1,0 +1,15 @@
+# Only what the Docker image needs is uploaded to Cloud Build.
+.git
+.gitignore
+.gcloudignore
+.venv/
+.idea/
+.DS_Store
+**/__pycache__/
+.pytest_cache/
+examples/
+tests/
+tools/
+image/
+samples/
+uml/
