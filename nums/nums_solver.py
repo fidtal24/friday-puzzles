@@ -1,9 +1,12 @@
-import puzzle_solver
 import os
 import time
 
-HOME = os.environ.get("HOME")
-g_nums_folder = HOME + "/Documents/myProjects/nums_and_letters/"
+try:
+	from . import puzzle_solver
+except ImportError:  # run as a script from inside nums/
+	import puzzle_solver
+
+g_nums_folder = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/"
 g_archive_file = "samples/archived_solutions.txt"
 g_nums_src = "nums/nums.txt"
 

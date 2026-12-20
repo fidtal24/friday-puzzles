@@ -1,4 +1,7 @@
-import puzzle as pz
+try:
+	from . import puzzle as pz
+except ImportError:  # run as a script from inside nums/
+	import puzzle as pz
 
 # magic numbers for decide_puzzle
 WORDS_IN_PLUS_MINUS = 4

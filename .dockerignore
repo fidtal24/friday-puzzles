@@ -1,0 +1,8 @@
+.venv
+.git
+.idea
+**/__pycache__
+samples
+uml
+image
+tests

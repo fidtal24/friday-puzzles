@@ -1,0 +1,62 @@
+# Letters and Numbers (אותיות ומספרים) solver
+
+Solves the newspaper's "letters and numbers" puzzles (addition/subtraction, multiplication and long
+division, regular and "x" variants) and writes the solution on the newspaper photo in handwriting.
+
+![example](image/example_solved.jpg)
+
+## Web app
+
+```bash
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/uvicorn web.app:app --reload
+# open http://localhost:8000
+```
+
+1. Upload the photo as it is. The puzzle, its symbols and the words are found automatically
+   (`web/extract.py`), and the digits are written above-left of every symbol, like by hand.
+2. The words it read are shown for checking. Fix them and solve again if needed.
+3. If the automatic reading fails: type the letters (one number per row, same order as
+   `nums/nums.txt`) and drag a rectangle around the puzzle's letters.
+
+### Adding examples
+
+Put the photo under `examples/` and its words (in the `nums.txt` order) in
+`examples/answers.json`, then run `.venv/bin/python tools/build_letter_templates.py`. The newspaper's
+own letters are learned from these, so the letters shown on the page get more accurate with every
+example. `tests/test_web.py` checks every example.
+
+Reading the letters needs no OCR. The solver only needs to know which symbols are the same
+letter, so symbols are grouped by how they look (9 groups for letter puzzles, `x`/`-` for x
+puzzles). A grouping is accepted only if it gives exactly one solution.
+
+Without a photo, the puzzle is drawn on paper and solved in handwriting.
+
+### Deploying
+
+The `Dockerfile` runs the app on `$PORT` (default 8000), so it works on any container host
+(Render, Fly.io, Railway, Google Cloud Run, Hugging Face Spaces).
+
+## Command line
+
+```bash
+cd nums && python3 nums_solver.py   # solves nums/nums.txt and appends to samples/archived_solutions.txt
+```
+
+## Tests
+
+```bash
+.venv/bin/pip install pytest httpx && .venv/bin/python -m pytest
+```
+
+`tests/test_solver.py` checks every puzzle in `samples/archived_solutions.txt`.
+
+## How the solver works
+
+The search assigns digits to letters as it goes and checks each number one column at a time.
+Addition and multiplication are built from the units digit, and the lowest k digits of every
+derived row are checked as soon as they are known. Long division enumerates divisor × quotient
+digits against the subtraction rows. All 85 archived puzzles solve in about 3 seconds in total;
+the old brute force took up to ~30 seconds for a single puzzle.
+
+Fonts: Caveat, Amatic SC and Noto Sans Hebrew, all under the SIL Open Font License (`web/fonts/`).
