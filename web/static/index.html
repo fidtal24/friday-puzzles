@@ -236,6 +236,11 @@ $("solve").addEventListener("click", async () => {
     $("progress").textContent = jobs.length > 1 ? "פותר… " + done + " מתוך " + jobs.length + " תמונות" : "";
   };
   showProgress();
+  // a crossword is solved with Gemini and takes a few minutes: say so if the wait gets long
+  const slow = setTimeout(() => {
+    $("progress").textContent += (($("progress").textContent ? " · " : "")
+      + "תשבץ לוקח כמה דקות – כדאי להשאיר את המסך דלוק.");
+  }, 20000);
   const outcomes = new Array(jobs.length);
   // two photos at a time (the server works on two at once)
   const queue = [...jobs];
@@ -251,6 +256,7 @@ $("solve").addEventListener("click", async () => {
     }
   }
   await Promise.all([worker(), worker()]);
+  clearTimeout(slow);
 
   for (let i = 0; i < jobs.length; i++) {
     const label = jobs.length > 1 ? " (תמונה " + (i + 1) + ")" : "";
@@ -289,7 +295,7 @@ async function addCard(p, label) {
   if (p.note) {
     const note = document.createElement("p");
     note.className = "note";
-    const m = p.note.match(/\d+/);
+    const m = p.kind === "סודוקו" && p.note.match(/\d+/);
     note.textContent = m ? "שימו לב: נמצאו בתמונה רק " + m[0] + " מתוך 4 הסודוקו. כדאי לצלם שוב את כל העמוד, ישר ובאור טוב." : p.note;
     card.appendChild(note);
   }
@@ -304,7 +310,7 @@ async function addCard(p, label) {
   row.appendChild(link);
   card.appendChild(row);
   const text = document.createElement("pre");
-  text.textContent = p.name + "\n" + p.solution.join("\n") + (p.missing == null ? "" : "\nmissing digit: " + p.missing);
+  text.textContent = p.name + "\n" + (p.solution || []).join("\n") + (p.missing == null ? "" : "\nmissing digit: " + p.missing);
   card.appendChild(text);
   $("cards").appendChild(card);
 }

@@ -56,6 +56,23 @@ automatically: the same upload returns the page with every empty cell filled in 
 - To add an example: put the photo in `examples/sudoku/weekN/`, add its printed digits to
   `examples/sudoku/answers.json`, then run `.venv/bin/python tools/build_digit_templates.py`.
 
+## Crossword (תשבץ)
+
+The weekly Hebrew crossword: the grid is read from the photo (each cell found on its own, so a
+bent page works), the clues are read by Gemini, and the answers come from the clue memory and
+Gemini, fitted together where words cross. Letters are written in Hebrew cursive (Ktav Yad CLM,
+GPL, `web/fonts/`), in regular forms only (no final letters). It takes a few minutes per puzzle.
+
+- **Gemini key:** `GEMINI_API_KEY` in the gitignored `.env` (local) or the Cloud Run service's
+  environment. Free tier: 20 requests a model a day; `crossword/gemini.py` falls back through
+  several models. A crossword needs about 3–4 requests.
+- **Clue memory:** (clue, number of cells) → every answer seen. Firestore on Cloud Run,
+  `crossword/clue_memory.local.json` locally. Only fully solved grids are learned from.
+- **Code:** `crossword/` (`extract.py` grid, `grid.py` numbering, `solve.py` fitting,
+  `gemini.py`, `clue_memory.py`, `pipeline.py`).
+- **Examples:** `examples/regularCrossword/` (week1, week2 with its answer key in
+  `answers.json`, and `archive/<friday>/{unsolved,solved}.jpg`).
+
 ## Command line
 
 ```bash

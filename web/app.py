@@ -1,11 +1,12 @@
 """Friday Puzzles (חידות שישי): upload photos of the Friday newspaper's puzzles (letters and
-numbers, the sudoku page) and get each one back solved in handwriting. Every photo is checked
+numbers, the sudoku page, the crossword) and get each one back solved in handwriting. Every photo is checked
 for every kind of puzzle, so several puzzles can be uploaded together.
 
 Run locally:  uvicorn web.app:app --reload     (from the project root)
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import concurrent.futures as futures
 from pathlib import Path
@@ -14,6 +15,7 @@ from typing import Optional
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
+from crossword import gemini, pipeline as crossword
 from web import extract, render, sudoku_extract
 
 STATIC = Path(__file__).parent / "static"
@@ -21,6 +23,7 @@ MAX_WORDS = 15
 MAX_WORD_LEN = 12
 MAX_PHOTO_BYTES = 15 * 1024 * 1024
 SOLVE_TIMEOUT = 20  # seconds
+CROSSWORD_TIMEOUT = 600  # Gemini reads and solves the clues: minutes, not seconds
 
 app = FastAPI(title="Friday Puzzles")
 # The solver is CPU bound: run it in worker processes, so a slow puzzle can't freeze the server.
@@ -69,6 +72,28 @@ def _solve_sudoku(data: bytes):
 	if not sudoku_extract.find_grids(image):
 		return None
 	return image, sudoku_extract.extract(image)
+
+
+def _find_crossword(data: bytes):
+	"""The crossword grid in the photo, or None."""
+	return crossword.find(render.load_photo(data))
+
+
+def _solve_crossword(data: bytes, grid, ink: str) -> dict:
+	"""Runs in a thread (it mostly waits for Gemini), so the server keeps serving meanwhile."""
+	image = render.load_photo(data)
+	puzzle = {"kind": "תשבץ", "name": "Crossword", "words": None, "missing": None}
+	try:
+		result = crossword.solve_photo(image, grid, crossword.memory_or_none())
+	except gemini.GeminiError as error:
+		return {**puzzle, "solution": [], "note": crossword.failure_note(error),
+				"image": render.to_jpeg(image.convert("RGB"))}
+	note = None
+	if result.unsolved:
+		note = (f"{len(result.unsolved)} הגדרות לא נפתרו – המשבצות שלהן נשארו ריקות: "
+				+ ", ".join(f"{crossword.HEBREW_DIRECTION[s.split()[0]]} {s.split()[1]}" for s in result.unsolved))
+	solved = render.render_crossword(image, grid, result.rows, ink=ink)
+	return {**puzzle, "solution": crossword.solution_lines(result), "note": note, "image": render.to_jpeg(solved)}
 
 
 def _solve_extraction(data: bytes, words: Optional[list[str]]):
@@ -130,6 +155,15 @@ async def solve(
 		# Any of the puzzles the app knows may be in the photo (a whole newspaper page can hold
 		# several): look for each kind and solve every one that is found.
 		puzzles = []
+		grid = run(_find_crossword, data)
+		if grid is not None:
+			try:
+				found = await asyncio.wait_for(asyncio.to_thread(_solve_crossword, data, grid, ink),
+											   CROSSWORD_TIMEOUT)
+			except asyncio.TimeoutError:
+				raise HTTPException(408, "פתרון התשבץ לקח יותר מדי זמן – אפשר לנסות שוב.")
+			found["image"] = image_url(found["image"])
+			puzzles.append(found)
 		found_sudoku = run(_solve_sudoku, data)
 		if found_sudoku is not None:
 			image, grids = found_sudoku

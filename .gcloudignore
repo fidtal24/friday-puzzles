@@ -13,3 +13,4 @@ tools/
 image/
 samples/
 uml/
+.env

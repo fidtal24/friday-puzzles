@@ -574,3 +574,25 @@ def render_sudoku(photo: Image.Image, grids, ink: str = "black",
 	boxes = [(x0, y0 - 0.1 * size, x1, y1) for x0, y0, x1, y1 in outlines]  # titles above
 	image = crop_around(image, boxes, margin=0.03 * size)
 	return image.convert("RGB")
+
+
+CURSIVE_HEBREW_FONT = FONTS / "KtavYadCLM-MediumItalic.otf"
+
+
+def render_crossword(photo: Image.Image, grid, rows: list[str], ink: str = "blue",
+					 seed: Optional[int] = None) -> Image.Image:
+	"""Writes each solved letter in the middle of its cell, in Hebrew cursive (regular forms
+	only, as the user writes). `grid` is a crossword.extract.Grid; `rows` the solved rows (right
+	to left, '#' black, '.' left empty)."""
+	image = ImageOps.exif_transpose(photo).convert("RGBA")
+	pen = Pen(INKS.get(ink, INKS["blue"]), seed)
+	for r, row in enumerate(rows):
+		for c, letter in enumerate(row):
+			if letter in "#.":
+				continue
+			x, y = grid.cell_center(r, c)
+			side = grid.side
+			# a little below and left of the middle: the cell's number is in its top-right corner
+			point = (x - 0.05 * side, y + 0.06 * side)
+			pen.write(image, letter, point, 0.42 * side, font_path=CURSIVE_HEBREW_FONT)
+	return image.convert("RGB")
