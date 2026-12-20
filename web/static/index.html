@@ -52,7 +52,7 @@
 <body>
 <main>
   <h1>אותיות ומספרים</h1>
-  <p class="sub">מצלמים את החידה מהעיתון ומקבלים אותה פתורה בכתב יד.</p>
+  <p class="sub">מצלמים את החידה מהעיתון (אותיות ומספרים או עמוד הסודוקו) ומקבלים אותה פתורה בכתב יד.</p>
 
   <section>
     <label for="photo" class="button wide">📷 צילום / בחירת תמונה</label>
@@ -74,7 +74,7 @@
   <div id="error"></div>
 
   <details id="manual">
-    <summary>הקלדה ידנית (אם החידה לא נקראה מהתמונה)</summary>
+    <summary>הקלדה ידנית לאותיות ומספרים (אם החידה לא נקראה מהתמונה)</summary>
     <p class="hint">שורה לכל מספר, באותו סדר כמו ב־nums.txt. בחידות x: כותבים x ו־‑.
       אם גם הקווים של החידה לא נמצאו: גוררים על התמונה מלבן סביב האותיות.
       בלי תמונה מקבלים את הפתרון על דף.</p>
@@ -93,6 +93,7 @@
 
   <section id="result">
     <h2>הפתרון</h2>
+    <p id="note" style="color:#b3261e"></p>
     <img id="resultImage" alt="החידה פתורה">
     <div class="row" style="margin:10px 0">
       <button id="share" type="button" style="flex:1">שיתוף</button>
@@ -239,7 +240,10 @@ async function showResult(data) {
   const canShare = navigator.canShare && navigator.canShare({ files: [resultFile] });
   $("share").style.display = canShare ? "" : "none";
   $("resultText").textContent =
-    data.name + "\n" + data.solution.join("\n") + "\nmissing digit: " + data.missing;
+    data.name + "\n" + data.solution.join("\n") + (data.missing == null ? "" : "\nmissing digit: " + data.missing);
+  $("note").textContent = data.note
+    ? "שימו לב: נמצאו בתמונה רק " + data.note.match(/\d+/)[0] + " מתוך 4 הסודוקו. כדאי לצלם שוב את כל העמוד, ישר ובאור טוב."
+    : "";
   $("result").style.display = "block";
   $("result").scrollIntoView({ behavior: "smooth" });
 }

@@ -1,4 +1,5 @@
-"""Web app: type the puzzle's letters, upload the newspaper photo, get it back solved in handwriting.
+"""Web app: upload a photo of the newspaper's puzzle (letters and numbers, or a sudoku page) and
+get it back solved in handwriting.
 
 Run locally:  uvicorn web.app:app --reload     (from the project root)
 """
@@ -12,7 +13,7 @@ from typing import Optional
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from web import extract, render
+from web import extract, render, sudoku_extract
 
 STATIC = Path(__file__).parent / "static"
 MAX_WORDS = 15
@@ -61,6 +62,14 @@ def health():
 	return {"ok": True}
 
 
+def _solve_sudoku(data: bytes):
+	"""Photo of a sudoku page: (page, solved grids), or None if there is no sudoku in it."""
+	image = extract.prepare(render.load_photo(data))
+	if not sudoku_extract.find_grids(image):
+		return None
+	return image, sudoku_extract.extract(image)
+
+
 def _solve_extraction(data: bytes, words: Optional[list[str]]):
 	"""Photo without a marked rectangle: find the symbols, read the words, solve."""
 	image = extract.prepare(render.load_photo(data))
@@ -104,6 +113,25 @@ async def solve(
 			raise HTTPException(422, str(error))
 		except Exception:
 			raise HTTPException(400, "Couldn't read this puzzle - please check the letters.")
+
+	if data is not None and crop_box is None and word_list is None:
+		# a sudoku page? (blue 9x9 grids) - otherwise it's letters and numbers
+		found_sudoku = run(_solve_sudoku, data)
+		if found_sudoku is not None:
+			image, grids = found_sudoku
+			result = render.render_sudoku(image, grids, ink=ink)
+			return {
+				"name": "Sudoku",
+				"words": None,
+				"solution": [("diagonal: " if g.diagonal else "classic: ")
+							 + " ".join("".join(map(str, g.solution[r * 9:r * 9 + 9])) for r in range(9))
+							 for g in grids],
+				"missing": None,
+				"image": "data:image/jpeg;base64," + base64.b64encode(render.to_jpeg(result)).decode(),
+				# the newspaper's page has 4: say so if some weren't found
+				"note": None if len(grids) >= 4 else
+				f"Only {len(grids)} of the 4 sudokus were found in the photo.",
+			}
 
 	if data is not None and crop_box is None:
 		# automatic: find the puzzle and its symbols in the photo

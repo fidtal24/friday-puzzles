@@ -551,3 +551,26 @@ def render_extraction(photo: Image.Image, extraction, solution: list[str], missi
 		boxes.append(((left + right) / 2 - half, y - label_h, (left + right) / 2 + half, y + label_h))
 	image = crop_around(image, boxes, margin=1.2 * letter_h)
 	return image.convert("RGB")
+
+
+# --------------------------------------------------------------------------------------------
+# Sudoku: the missing digits written into the empty cells, on the page itself
+# --------------------------------------------------------------------------------------------
+def render_sudoku(photo: Image.Image, grids, ink: str = "black",
+				  seed: Optional[int] = None) -> Image.Image:
+	"""Every empty cell gets its digit, hand written in the middle of the cell. The page is
+	cropped to the sudokus (with their titles)."""
+	image = photo.convert("RGBA")
+	pen = Pen(INKS.get(ink, INKS["black"]), seed)
+	for grid in grids:
+		for cell in range(81):
+			if grid.givens[cell]:
+				continue
+			size = grid.cell_size(cell)
+			pen.write(image, str(grid.solution[cell]), grid.cell_center(cell), 0.5 * size)
+
+	outlines = [grid.outline() for grid in grids]
+	size = float(np.median([o[3] - o[1] for o in outlines]))
+	boxes = [(x0, y0 - 0.1 * size, x1, y1) for x0, y0, x1, y1 in outlines]  # titles above
+	image = crop_around(image, boxes, margin=0.03 * size)
+	return image.convert("RGB")

@@ -37,6 +37,19 @@ Without a photo, the puzzle is drawn on paper and solved in handwriting.
 The `Dockerfile` runs the app on `$PORT` (default 8000), so it works on any container host
 (Render, Fly.io, Railway, Google Cloud Run, Hugging Face Spaces).
 
+## Sudoku
+
+A photo of the newspaper's sudoku page (4 grids: easy, medium, hard and diagonal) is recognised
+automatically: the same upload returns the page with every empty cell filled in handwriting.
+
+- `web/sudoku_extract.py` finds each grid by its thick blue box lines (every 3x3 box is measured
+  on its own, so a bent page still lines up), reads the printed digits against templates learned
+  from the examples (`web/digit_templates.npz`), and checks the reading with the solver.
+- `nums/sudoku.py` solves classic and diagonal sudokus. The diagonal one doesn't need to be named:
+  it is the grid that has a single solution only with the diagonal rule.
+- To add an example: put the photo in `examples/sudoku/weekN/`, add its printed digits to
+  `examples/sudoku/answers.json`, then run `.venv/bin/python tools/build_digit_templates.py`.
+
 ## Command line
 
 ```bash
