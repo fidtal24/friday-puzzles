@@ -89,17 +89,45 @@ Keep the clue wording exactly, including word counts like (2) and quotes. Ignore
 Return JSON: {"across": {"<number>": "<clue>"}, "down": {"<number>": "<clue>"}}"""
 
 
-def read_clues(image: Image.Image) -> dict:
-	"""{"across": {number: clue}, "down": {number: clue}} with int numbers."""
-	data = generate_json([jpeg_part(image), READ_CLUES], models=READ_MODELS)
+def _clean_clues(data) -> dict:
 	clues = {}
 	for direction in ("across", "down"):
 		clues[direction] = {}
-		for number, clue in (data.get(direction) or {}).items():
+		for number, clue in ((data or {}).get(direction) or {}).items():
 			digits = "".join(ch for ch in str(number) if ch.isdigit())
 			if digits and isinstance(clue, str) and clue.strip():
 				clues[direction][int(digits)] = clue.strip()
 	return clues
+
+
+def read_clues(image: Image.Image, expected: dict | None = None) -> dict:
+	"""{"across": {number: clue}, "down": {number: clue}} with int numbers.
+	expected: {"across": [numbers], "down": [numbers]} from the grid. Gemini is told them (so a
+	skipped clue can't shift the rest), and a reading that doesn't match is read again by the next
+	model; the best reading is kept."""
+	prompt = READ_CLUES
+	if expected:
+		prompt += ("\nThe grid has exactly these clue numbers - one clue for each:\n"
+				   f"across (מאוזן): {', '.join(map(str, sorted(expected['across'])))}\n"
+				   f"down (מאונך): {', '.join(map(str, sorted(expected['down'])))}")
+	part = jpeg_part(image)
+	best, best_misses = None, None
+	for i in range(len(READ_MODELS)):
+		models = READ_MODELS[i:] + READ_MODELS[:i]
+		try:
+			clues = _clean_clues(generate_json([part, prompt], models=models))
+		except GeminiError:
+			if best is not None:
+				break
+			raise
+		if not expected:
+			return clues
+		misses = sum(len(set(expected[d]) ^ set(clues[d])) for d in ("across", "down"))
+		if best is None or misses < best_misses:
+			best, best_misses = clues, misses
+		if misses == 0:
+			break
+	return {d: {n: c for n, c in best[d].items() if n in set(expected[d])} for d in ("across", "down")}
 
 
 SUGGEST = """You are solving a Hebrew crossword (תשבץ). For each clue below, suggest up to {n} answers, most likely first.
@@ -109,6 +137,7 @@ Rules for every answer:
 - Use the usual crossword spelling (כתיב מלא).
 - "pattern" shows letters already known from crossing words, from the first letter to the last; "?" is unknown. Answers must fit it.
 - "(2)" in a clue means the answer is two words.
+- "not" lists answers already found wrong for that clue: don't suggest them again.
 Clues (JSON):
 {clues}
 Return JSON: {{"<id>": ["answer1", "answer2", ...], ...}} with the same ids."""
@@ -119,8 +148,8 @@ def suggest(requests: list[dict], n: int = 6, chunk: int = 100) -> dict[str, lis
 	found = {}
 	for start in range(0, len(requests), chunk):
 		part = requests[start:start + chunk]
-		payload = json.dumps([{"id": r["id"], "clue": r["clue"], "letters": r["length"], "pattern": r["pattern"]}
-							  for r in part], ensure_ascii=False, indent=0)
+		payload = json.dumps([{"id": r["id"], "clue": r["clue"], "letters": r["length"], "pattern": r["pattern"],
+							   **({"not": r["not"]} if r.get("not") else {})} for r in part], ensure_ascii=False, indent=0)
 		data = generate_json([SUGGEST.format(n=n, clues=payload)])
 		for r in part:
 			answers = data.get(r["id"]) or []
@@ -131,3 +160,23 @@ def suggest(requests: list[dict], n: int = 6, chunk: int = 100) -> dict[str, lis
 					clean.append(a)
 			found[r["id"]] = clean
 	return found
+
+
+CHECK = """You are checking a solved Hebrew crossword (תשבץ). For each clue below, decide whether the answer is a correct
+answer to the clue. Answers are written as in the grid: no spaces between words, no final letter forms (כ מ נ פ צ
+instead of ך ם ן ף ץ), usual crossword spelling - do not count those as mistakes.
+Flag an answer only if it does not answer the clue (wrong word, wrong name, wrong fact).
+Clues and answers (JSON):
+{pairs}
+Return JSON: {{"wrong": ["<id>", ...]}} (an empty list if all are correct)."""
+
+
+def check(pairs: list[dict]) -> set[str]:
+	"""pairs: [{"id", "clue", "answer"}]. Returns the ids whose answer doesn't fit its clue."""
+	if not pairs:
+		return set()
+	payload = json.dumps(pairs, ensure_ascii=False, indent=0)
+	data = generate_json([CHECK.format(pairs=payload)])
+	wrong = data.get("wrong") if isinstance(data, dict) else None
+	ids = {p["id"] for p in pairs}
+	return {str(i) for i in (wrong or []) if str(i) in ids}

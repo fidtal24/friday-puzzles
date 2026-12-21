@@ -114,15 +114,45 @@ def test_crossings_pick_the_right_answer_among_wrong_ones():
 	assert result.rows == grid
 
 
-def test_memory_answers_skip_gemini(tmp_path):
+def test_memory_answers_beat_wrong_gemini_suggestions(tmp_path):
 	grid, clues = week2()
 	answers = key_answers(grid)
 	memory = ClueMemory(FileBackend(tmp_path / "m.json"))
 	memory.learn((clues[d][n], answers[f"{d} {n}"]) for d in clues for n in clues[d])
+	# Gemini only knows wrong answers for two crossing clues; the memory knows the right ones
+	wrong = {"across 1": ["אבצ"], "down 1": ["אלכסנדריני"]}
 	suggest = fake_gemini(answers)
-	result = solve(black_pattern(grid), clues, suggest, memory=memory)
+	result = solve(black_pattern(grid), clues,
+				   lambda reqs: {r["id"]: wrong.get(r["id"], [answers[r["id"]]]) for r in reqs}, memory=memory)
 	assert result.rows == grid
-	assert suggest.calls == []
+
+
+def test_answers_the_check_flags_are_replaced():
+	# a 2x2 grid: four wrong answers that fit each other perfectly, so only the check catches them
+	rows = ["..", ".."]
+	clues = {"across": {1: "a1", 3: "a3"}, "down": {1: "d1", 2: "d2"}}
+	right = {"across 1": "אב", "across 3": "גד", "down 1": "אג", "down 2": "בד"}
+	wrong = {"across 1": "זה", "across 3": "טי", "down 1": "זט", "down 2": "הי"}
+	asked = []
+
+	def suggest(requests):
+		asked.extend(requests)
+		return {r["id"]: [right[r["id"]] if r.get("not") else wrong[r["id"]]] for r in requests}
+
+	def check(pairs):
+		return {p["id"] for p in pairs if p["answer"] != right[p["id"]]}
+
+	result = solve(rows, clues, suggest, check=check)
+	assert result.words == right
+	assert result.verified
+	assert {r["id"] for r in asked if r.get("not")} == set(right)
+
+
+def test_an_unchecked_grid_is_not_verified():
+	grid, clues = week2()
+	answers = key_answers(grid)
+	result = solve(black_pattern(grid), clues, fake_gemini(answers))
+	assert result.complete and not result.verified
 
 
 def test_a_slot_without_a_fitting_answer_is_asked_again_with_its_pattern():
@@ -168,8 +198,9 @@ def test_api_solves_a_crossword_photo(monkeypatch, tmp_path):
 
 	grid, clues = week2()
 	answers = key_answers(grid)
-	monkeypatch.setattr(gemini, "read_clues", lambda image: clues)
+	monkeypatch.setattr(gemini, "read_clues", lambda image, expected=None: clues)
 	monkeypatch.setattr(gemini, "suggest", lambda requests: {r["id"]: [answers[r["id"]]] for r in requests})
+	monkeypatch.setattr(gemini, "check", lambda pairs: set())
 	monkeypatch.setenv("CLUE_MEMORY_FILE", str(tmp_path / "memory.json"))
 	monkeypatch.delenv("K_SERVICE", raising=False)
 	with TestClient(app) as client:
@@ -190,7 +221,7 @@ def test_api_says_when_gemini_is_out_of_quota(monkeypatch, tmp_path):
 	from crossword import gemini
 	from web.app import app
 
-	def out_of_quota(image):
+	def out_of_quota(image, expected=None):
 		raise gemini.GeminiError("the free Gemini quota for today is used up")
 
 	monkeypatch.setattr(gemini, "read_clues", out_of_quota)
@@ -201,3 +232,25 @@ def test_api_says_when_gemini_is_out_of_quota(monkeypatch, tmp_path):
 	crossword = res.json()["puzzles"][0]
 	assert crossword["kind"] == "תשבץ"
 	assert "מכסה" in crossword["note"]
+
+
+def test_clue_reading_is_told_the_grids_numbers_and_retried_on_a_mismatch(monkeypatch):
+	from PIL import Image
+	from crossword import gemini
+
+	prompts = []
+	readings = iter([
+		{"across": {"1": "a", "5": "b"}, "down": {"1": "c"}},  # skipped across 3: numbers shifted
+		{"across": {"1": "a", "3": "x", "5": "b"}, "down": {"1": "c"}},
+	])
+
+	def fake_generate(contents, models=None, attempts=3):
+		prompts.append(contents[-1])
+		return next(readings)
+
+	monkeypatch.setattr(gemini, "generate_json", fake_generate)
+	monkeypatch.setattr(gemini, "jpeg_part", lambda image: None)
+	clues = gemini.read_clues(Image.new("RGB", (10, 10)), {"across": [1, 3, 5], "down": [1]})
+	assert clues == {"across": {1: "a", 3: "x", 5: "b"}, "down": {1: "c"}}
+	assert "across (מאוזן): 1, 3, 5" in prompts[0]
+	assert len(prompts) == 2

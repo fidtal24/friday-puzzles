@@ -35,12 +35,17 @@ def memory_or_none() -> Optional[ClueMemory]:
 		return None
 
 
+BUDGET = 8 * 60  # seconds for the answer rounds (the app allows 10 minutes in all)
+
+
 def solve_photo(image: Image.Image, grid: Grid, memory: Optional[ClueMemory] = None) -> Result:
-	clues = gemini.read_clues(image)
+	from crossword.grid import slots
+	numbers = {d: [s.number for s in slots(grid.rows) if s.direction == d] for d in ("across", "down")}
+	clues = gemini.read_clues(image, numbers)
 	if not clues["across"] and not clues["down"]:
 		raise gemini.GeminiError("no clues could be read from the photo")
-	result = solve(grid.rows, clues, gemini.suggest, memory=memory)
-	if result.complete and memory is not None:
+	result = solve(grid.rows, clues, gemini.suggest, memory=memory, check=gemini.check, budget=BUDGET)
+	if result.verified and memory is not None:  # complete, and every answer checked against its clue
 		try:
 			memory.learn((result.clues[sid], answer) for sid, answer in result.words.items() if result.clues.get(sid))
 		except Exception:

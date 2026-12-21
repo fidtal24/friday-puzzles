@@ -14,3 +14,4 @@ image/
 samples/
 uml/
 .env
+crossword/clue_memory.local.json

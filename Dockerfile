@@ -4,5 +4,6 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY nums ./nums
 COPY web ./web
+COPY crossword ./crossword
 ENV PORT=8000
 CMD uvicorn web.app:app --host 0.0.0.0 --port ${PORT}

@@ -102,6 +102,7 @@
     <div class="row" style="margin-bottom:14px">
       <button id="share" type="button" style="flex:1">שיתוף</button>
     </div>
+    <p id="shareHint" style="display:none; margin:0 0 14px">לשיתוף: לחיצה ארוכה על תמונת הפתרון ואז "שיתוף" או "שמירה". (בדפדפן Chrome או Safari מופיע כאן כפתור שיתוף.)</p>
     <div id="cards"></div>
   </div>
 </main>
@@ -272,6 +273,8 @@ $("solve").addEventListener("click", async () => {
   }
   const canShare = resultFiles.length && navigator.canShare && navigator.canShare({ files: resultFiles });
   $("share").style.display = canShare ? "" : "none";
+  // browsers that can't share files from a page (e.g. Firefox on Android): say how to share instead
+  $("shareHint").style.display = resultFiles.length && !canShare ? "" : "none";
   $("share").textContent = resultFiles.length > 1 ? "שיתוף כל הפתרונות (" + resultFiles.length + ")" : "שיתוף";
   if ($("cards").children.length) {
     $("results").style.display = "block";

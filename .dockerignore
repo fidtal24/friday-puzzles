@@ -7,3 +7,4 @@ uml
 image
 tests
 .env
+crossword/clue_memory.local.json

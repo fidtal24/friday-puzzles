@@ -13,6 +13,7 @@ from crossword.clue_memory import ClueMemory
 from crossword.grid import Slot, slots as grid_slots
 
 Suggest = Callable[[list], dict]  # [{"id", "clue", "length", "pattern"}] -> {id: [answers]}
+Check = Callable[[list], set]  # [{"id", "clue", "answer"}] -> ids whose answer doesn't fit the clue
 
 MEMORY_WEIGHT = 2.0  # an answer this clue had before, in a fully solved grid
 
@@ -28,6 +29,7 @@ class Result:
 	unsolved: list  # slot ids left empty
 	clues: dict = field(default_factory=dict)  # slot id -> clue
 	rounds: int = 0
+	verified: bool = False  # a check of every answer against its clue found nothing wrong
 
 	@property
 	def complete(self) -> bool:
@@ -99,15 +101,22 @@ def pattern(slot: Slot, letters: dict) -> str:
 
 
 def solve(rows: list[str], clues: dict, suggest: Suggest, memory: Optional[ClueMemory] = None,
-		  rounds: int = 3, time_limit: float = 4.0) -> Result:
-	"""rows: the grid (right to left, '#' black). clues: {"across": {n: clue}, "down": {n: clue}}."""
+		  rounds: int = 3, time_limit: float = 4.0, check: Optional[Check] = None, checks: int = 2,
+		  budget: Optional[float] = None) -> Result:
+	"""rows: the grid (right to left, '#' black). clues: {"across": {n: clue}, "down": {n: clue}}.
+	check: reviews a filled grid's answers against their clues; flagged answers are banned and their
+	clues asked again (crossing letters can fit each other and still be wrong).
+	budget: seconds; once used, no new rounds start (the best fill so far is returned)."""
+	stop_at = time.monotonic() + budget if budget else None
+	out_of_time = lambda: stop_at is not None and time.monotonic() > stop_at
 	slots = grid_slots(rows)
 	clue_of = {slot_id(s): clues.get(s.direction, {}).get(s.number) for s in slots}
 	candidates = [dict() for _ in slots]
+	banned = [set() for _ in slots]
 
 	def add(i, answers, top_weight):
 		for rank, answer in enumerate(answers):
-			if len(answer) == slots[i].length:
+			if len(answer) == slots[i].length and answer not in banned[i]:
 				w = top_weight / (1 + rank)
 				candidates[i][answer] = max(candidates[i].get(answer, 0.0), w)
 
@@ -120,32 +129,58 @@ def solve(rows: list[str], clues: dict, suggest: Suggest, memory: Optional[ClueM
 	asked_patterns: dict = {}
 	choice: list = [None] * len(slots)
 	done = 0
-	for done in range(1, rounds + 1):
-		letters = {}
-		for i, answer in enumerate(choice):
-			if answer:
-				letters.update(zip(slots[i].cells, answer))
-		requests = []
-		for i, s in enumerate(slots):
-			sid = slot_id(s)
-			if choice[i] or not clue_of[sid]:
-				continue
-			p = pattern(s, letters)
-			if asked_patterns.get(sid) == p:
-				continue  # asked exactly this before: a new answer is unlikely
-			if done == 1 and candidates[i]:
-				continue  # the memory knows this clue: ask Gemini only if it doesn't fit
-			asked_patterns[sid] = p
-			requests.append({"id": sid, "clue": clue_of[sid], "length": s.length, "pattern": p})
-		if requests:
-			answers = suggest(requests)
+
+	def fill(max_rounds):
+		nonlocal choice, done
+		for step in range(max_rounds):
+			if step and out_of_time():
+				break
+			done += 1
+			letters = {}
+			for i, answer in enumerate(choice):
+				if answer:
+					letters.update(zip(slots[i].cells, answer))
+			requests = []
 			for i, s in enumerate(slots):
-				add(i, answers.get(slot_id(s), []), 1.0)
-		elif done > 1:
+				sid = slot_id(s)
+				if choice[i] or not clue_of[sid]:
+					continue
+				p = pattern(s, letters)
+				asked = (p, tuple(sorted(banned[i])))
+				if asked_patterns.get(sid) == asked:
+					continue  # asked exactly this before: a new answer is unlikely
+				asked_patterns[sid] = asked
+				request = {"id": sid, "clue": clue_of[sid], "length": s.length, "pattern": p}
+				if banned[i]:
+					request["not"] = sorted(banned[i])
+				requests.append(request)
+			if requests:
+				answers = suggest(requests)
+				for i, s in enumerate(slots):
+					add(i, answers.get(slot_id(s), []), 1.0)
+			elif step:
+				break
+			choice = best_fill(slots, candidates, time_limit)
+			if all(choice[i] or not clue_of[slot_id(s)] for i, s in enumerate(slots)):
+				break
+
+	fill(rounds)
+	verified = False
+	for _ in range(checks if check else 0):
+		if out_of_time():
 			break
-		choice = best_fill(slots, candidates, time_limit)
-		if all(choice[i] or not clue_of[slot_id(s)] for i, s in enumerate(slots)):
+		pairs = [{"id": slot_id(s), "clue": clue_of[slot_id(s)], "answer": choice[i]}
+				 for i, s in enumerate(slots) if choice[i] and clue_of[slot_id(s)]]
+		wrong = check(pairs)
+		if not wrong:
+			verified = True
 			break
+		for i, s in enumerate(slots):
+			if slot_id(s) in wrong and choice[i]:
+				banned[i].add(choice[i])
+				candidates[i].pop(choice[i], None)
+				choice[i] = None
+		fill(2)
 
 	grid = [list(row) for row in rows]
 	for r, row in enumerate(grid):
@@ -158,4 +193,4 @@ def solve(rows: list[str], clues: dict, suggest: Suggest, memory: Optional[ClueM
 				grid[r][c] = ch
 	words = {slot_id(s): choice[i] for i, s in enumerate(slots) if choice[i]}
 	unsolved = [slot_id(s) for i, s in enumerate(slots) if not choice[i]]
-	return Result(["".join(row) for row in grid], words, unsolved, clue_of, done)
+	return Result(["".join(row) for row in grid], words, unsolved, clue_of, done, verified and not unsolved)
