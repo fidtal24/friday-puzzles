@@ -35,16 +35,19 @@ def memory_or_none() -> Optional[ClueMemory]:
 		return None
 
 
-BUDGET = 8 * 60  # seconds for the answer rounds (the app allows 10 minutes in all)
+TOTAL = 9 * 60  # seconds for everything, reading the clues included (the app allows 10 minutes)
+LAST_ROUND = 60  # no new answer round starts with less than this left
 
 
 def solve_photo(image: Image.Image, grid: Grid, memory: Optional[ClueMemory] = None) -> Result:
 	from crossword.grid import slots
 	numbers = {d: [s.number for s in slots(grid.rows) if s.direction == d] for d in ("across", "down")}
-	clues = gemini.read_clues(image, numbers)
-	if not clues["across"] and not clues["down"]:
-		raise gemini.GeminiError("no clues could be read from the photo")
-	result = solve(grid.rows, clues, gemini.suggest, memory=memory, check=gemini.check, budget=BUDGET)
+	with gemini.time_limit(TOTAL):
+		clues = gemini.read_clues(image, numbers)
+		if not clues["across"] and not clues["down"]:
+			raise gemini.GeminiError("no clues could be read from the photo")
+		budget = max(1.0, gemini.seconds_left() - LAST_ROUND)
+		result = solve(grid.rows, clues, gemini.suggest, memory=memory, check=gemini.check, budget=budget)
 	if result.verified and memory is not None:  # complete, and every answer checked against its clue
 		try:
 			memory.learn((result.clues[sid], answer) for sid, answer in result.words.items() if result.clues.get(sid))
@@ -69,6 +72,8 @@ def failure_note(error: Exception) -> str:
 		return "התשבץ נמצא, אבל המכסה היומית החינמית של Gemini נגמרה – אפשר לנסות שוב מחר."
 	if "GEMINI_API_KEY" in text:
 		return "התשבץ נמצא, אבל לא מוגדר מפתח Gemini בשרת."
+	if isinstance(error, gemini.TimeUp):
+		return "התשבץ נמצא, אבל Gemini איטי מדי כרגע ולא הספיק לקרוא את ההגדרות – אפשר לנסות שוב מאוחר יותר."
 	if "no clues" in text:
 		return "התשבץ נמצא, אבל לא הצלחתי לקרוא את ההגדרות. כדאי לצלם שוב, ישר ובאור טוב."
 	return "התשבץ נמצא, אבל Gemini לא זמין כרגע – אפשר לנסות שוב מאוחר יותר."

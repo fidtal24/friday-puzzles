@@ -254,3 +254,51 @@ def test_clue_reading_is_told_the_grids_numbers_and_retried_on_a_mismatch(monkey
 	assert clues == {"across": {1: "a", 3: "x", 5: "b"}, "down": {1: "c"}}
 	assert "across (מאוזן): 1, 3, 5" in prompts[0]
 	assert len(prompts) == 2
+
+
+# --- time limits (a Gemini call can hang for many minutes) ---
+
+def test_when_time_runs_out_the_answers_found_so_far_are_kept():
+	grid, clues = week2()
+	answers = key_answers(grid)
+	calls = []
+
+	def suggest(requests):
+		calls.append(requests)
+		if len(calls) > 1:
+			raise TimeoutError("out of time")
+		return {r["id"]: [answers[r["id"]]] for r in requests if r["id"] != "across 1"}
+
+	def check(pairs):
+		raise TimeoutError("out of time")
+
+	result = solve(black_pattern(grid), clues, suggest, check=check)
+	assert "across 1" in result.unsolved and not result.verified
+	assert len(result.words) > 40
+
+
+def test_a_hanging_gemini_call_moves_on_to_the_next_model(monkeypatch):
+	import httpx
+	from crossword import gemini
+	asked = []
+
+	class Models:
+		def generate_content(self, model, contents, config):
+			asked.append((model, config.http_options.timeout))
+			if model == "slow":
+				raise httpx.ReadTimeout("no answer")
+			return type("R", (), {"text": '{"ok": 1}'})()
+
+	monkeypatch.setattr(gemini, "client", lambda: type("C", (), {"models": Models()})())
+	with gemini.time_limit(100):
+		assert gemini.generate_json(["x"], models=["slow", "fast"]) == {"ok": 1}
+	assert [m for m, _ in asked] == ["slow", "fast"]
+	assert all(t <= 100_000 for _, t in asked)  # no call may run past the job's time
+
+
+def test_no_gemini_call_starts_once_the_time_is_up(monkeypatch):
+	from crossword import gemini
+	monkeypatch.setattr(gemini, "client", lambda: pytest.fail("called Gemini"))
+	with gemini.time_limit(1):
+		with pytest.raises(gemini.TimeUp):
+			gemini.generate_json(["x"], models=["m"])

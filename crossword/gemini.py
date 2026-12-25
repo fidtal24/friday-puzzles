@@ -3,6 +3,8 @@ answers. The key is GEMINI_API_KEY, from the environment or the project's gitign
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import io
 import json
 import os
@@ -23,6 +25,41 @@ ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 
 class GeminiError(RuntimeError):
 	pass
+
+
+class TimeUp(GeminiError, TimeoutError):
+	"""The time given to the whole job (time_limit) is used up."""
+
+
+CALL_SECONDS = 200  # one answer can hang for many minutes: give up on it and ask the next model
+_deadline: contextvars.ContextVar = contextvars.ContextVar("gemini_deadline", default=None)
+
+
+@contextlib.contextmanager
+def time_limit(seconds: float):
+	"""Every Gemini call inside finishes by then (a call that would run past it is cut short)."""
+	token = _deadline.set(time.monotonic() + seconds)
+	try:
+		yield
+	finally:
+		_deadline.reset(token)
+
+
+def _timeouts() -> tuple:
+	"""The HTTP library's time-out and connection errors (google-genai uses httpx or its fork httpx2)."""
+	found = []
+	for name in ("httpx", "httpx2"):
+		try:
+			module = __import__(name)
+		except ImportError:
+			continue
+		found += [module.TimeoutException, module.ConnectError]
+	return tuple(found)
+
+
+def seconds_left() -> float | None:
+	deadline = _deadline.get()
+	return None if deadline is None else deadline - time.monotonic()
 
 
 def api_key() -> str | None:
@@ -53,15 +90,22 @@ def generate_json(contents, models=MODELS, attempts=3):
 	"""Asks the first model that answers; busy (503) and quota (429) errors move on to the next
 	model, then wait and go round again."""
 	from google.genai import errors, types
-	config = types.GenerateContentConfig(response_mime_type="application/json", temperature=0)
 	last = None
 	for attempt in range(attempts):
 		for model in models:
 			if _exhausted.get(model, 0) > time.time():
 				continue
+			left = seconds_left()
+			if left is not None and left < 10:
+				raise TimeUp("out of time")
+			wait = CALL_SECONDS if left is None else min(CALL_SECONDS, left)
+			config = types.GenerateContentConfig(response_mime_type="application/json", temperature=0,
+												 http_options=types.HttpOptions(timeout=int(wait * 1000)))
 			try:
 				response = client().models.generate_content(model=model, contents=contents, config=config)
 				return json.loads(response.text)
+			except _timeouts() as e:  # no answer in time (or no connection): the next model
+				last = e
 			except errors.APIError as e:
 				if e.code not in (429, 500, 503, 504):
 					raise GeminiError(f"{model}: {e.code} {e.message}") from e
@@ -72,6 +116,9 @@ def generate_json(contents, models=MODELS, attempts=3):
 				last = e
 		if all(_exhausted.get(m, 0) > time.time() for m in models):
 			raise GeminiError("the free Gemini quota for today is used up")
+		left = seconds_left()
+		if left is not None and left < 5 * (attempt + 1) + 10:
+			raise TimeUp("out of time")
 		time.sleep(5 * (attempt + 1))
 	raise GeminiError(f"Gemini is unavailable right now: {last}")
 
@@ -118,7 +165,7 @@ def read_clues(image: Image.Image, expected: dict | None = None) -> dict:
 			clues = _clean_clues(generate_json([part, prompt], models=models))
 		except GeminiError:
 			if best is not None:
-				break
+				break  # including when time is up: the best reading so far
 			raise
 		if not expected:
 			return clues

@@ -106,7 +106,8 @@ def solve(rows: list[str], clues: dict, suggest: Suggest, memory: Optional[ClueM
 	"""rows: the grid (right to left, '#' black). clues: {"across": {n: clue}, "down": {n: clue}}.
 	check: reviews a filled grid's answers against their clues; flagged answers are banned and their
 	clues asked again (crossing letters can fit each other and still be wrong).
-	budget: seconds; once used, no new rounds start (the best fill so far is returned)."""
+	budget: seconds; once used, no new rounds start (the best fill so far is returned). A suggest or
+	check that raises TimeoutError also ends the solving, with the best fill so far."""
 	stop_at = time.monotonic() + budget if budget else None
 	out_of_time = lambda: stop_at is not None and time.monotonic() > stop_at
 	slots = grid_slots(rows)
@@ -130,10 +131,12 @@ def solve(rows: list[str], clues: dict, suggest: Suggest, memory: Optional[ClueM
 	choice: list = [None] * len(slots)
 	done = 0
 
+	timed_out = False
+
 	def fill(max_rounds):
-		nonlocal choice, done
+		nonlocal choice, done, timed_out
 		for step in range(max_rounds):
-			if step and out_of_time():
+			if timed_out or (step and out_of_time()):
 				break
 			done += 1
 			letters = {}
@@ -155,7 +158,11 @@ def solve(rows: list[str], clues: dict, suggest: Suggest, memory: Optional[ClueM
 					request["not"] = sorted(banned[i])
 				requests.append(request)
 			if requests:
-				answers = suggest(requests)
+				try:
+					answers = suggest(requests)
+				except TimeoutError:  # the time is up: keep the best fill so far
+					timed_out = True
+					break
 				for i, s in enumerate(slots):
 					add(i, answers.get(slot_id(s), []), 1.0)
 			elif step:
@@ -167,11 +174,14 @@ def solve(rows: list[str], clues: dict, suggest: Suggest, memory: Optional[ClueM
 	fill(rounds)
 	verified = False
 	for _ in range(checks if check else 0):
-		if out_of_time():
+		if timed_out or out_of_time():
 			break
 		pairs = [{"id": slot_id(s), "clue": clue_of[slot_id(s)], "answer": choice[i]}
 				 for i, s in enumerate(slots) if choice[i] and clue_of[slot_id(s)]]
-		wrong = check(pairs)
+		try:
+			wrong = check(pairs)
+		except TimeoutError:
+			break
 		if not wrong:
 			verified = True
 			break

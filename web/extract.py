@@ -459,9 +459,12 @@ def puzzle_rows(rows: list[list[Glyph]], rules) -> list[list[Glyph]]:
 	core_glyphs = [g for k in core for g in rows[k]]
 	half = 0.5 * float(np.median([g.w for g in core_glyphs]))
 	span = (min(g.x0 for g in core_glyphs) - half, max(g.x1 for g in core_glyphs) + half)
+	# a speck of dirt or print (much smaller than the puzzle's symbols) isn't a row
+	small = 0.5 * float(np.median([max(g.w, g.h) for g in core_glyphs]))
 
 	def fits(row):
-		return is_puzzle_row(row) and all(span[0] <= g.cx <= span[1] for g in row)
+		return is_puzzle_row(row) and all(span[0] <= g.cx <= span[1] for g in row) \
+			and max(max(g.w, g.h) for g in row) >= small
 
 	first, last = core[0], core[-1]
 	while first > 0 and centers[first] - centers[first - 1] < 1.6 * pitch \
